@@ -10,7 +10,7 @@
   <header class="header">
     <div>
       <h1>Claude KYC 检查器</h1>
-      <p class="subtitle">仅在本地 claude.ai 页面查询，不读取 Cookie</p>
+      <p class="subtitle">仅在本地查询和展示，绝不向第三方上传凭证</p>
     </div>
     <button type="button" id="refresh-btn" class="btn btn-secondary" hidden>刷新</button>
   </header>
@@ -27,10 +27,11 @@
 
   <footer class="footer">
     <button type="button" id="copy-btn" class="btn btn-secondary" hidden>复制结果</button>
-    <p class="privacy">本扩展不会读取 sessionKey 或 Cookie，也不会向第三方站点发送任何账号数据。</p>
+    <p class="privacy">Cookie 与 sessionKey 仅在本地读取并默认打码展示，绝不会上传到任何第三方站点。</p>
   </footer>
 
   <script src="classify.js"></script>
+  <script src="export-profiles.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
