@@ -5,6 +5,7 @@ const E = globalThis.ClaudeKycExport;
 const CLAUDE_HOME = 'https://claude.ai/';
 
 const els = {
+  personaPanel: document.getElementById('persona-panel'),
   status: document.getElementById('status-line'),
   openPanel: document.getElementById('open-panel'),
   openBtn: document.getElementById('open-btn'),
@@ -1365,10 +1366,139 @@ async function copyResult() {
   }
 }
 
+function formatPersonaSource(source) {
+  if (source === 'url') return '请求 URL';
+  if (source === 'verify_url') return '验证页 URL';
+  if (source === 'json') return '响应 JSON';
+  if (source === 'body') return '响应文本';
+  return source || '未知';
+}
+
+function renderPersonaPanel(history) {
+  if (!els.personaPanel) return;
+  const list = Array.isArray(history) ? history : [];
+  if (!list.length) {
+    els.personaPanel.hidden = true;
+    els.personaPanel.replaceChildren();
+    return;
+  }
+
+  const latest = list[0];
+  els.personaPanel.replaceChildren();
+  els.personaPanel.hidden = false;
+
+  const card = document.createElement('article');
+  card.className = 'card persona-card';
+
+  const headerRow = document.createElement('div');
+  headerRow.className = 'card-header-row';
+  const title = document.createElement('h2');
+  title.textContent = '已捕获 Persona KYC 链接';
+  headerRow.appendChild(title);
+
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'btn-mini';
+  clearBtn.textContent = '清空记录';
+  clearBtn.addEventListener('click', function () {
+    chrome.runtime.sendMessage({ type: 'CLEAR_PERSONA_KYC' }, function () {
+      renderPersonaPanel([]);
+    });
+  });
+  headerRow.appendChild(clearBtn);
+  card.appendChild(headerRow);
+
+  appendRow(card, '状态', function (valueEl) {
+    const row = document.createElement('div');
+    row.className = 'inline-copy';
+    row.appendChild(badge(latest.copied ? '已自动写入剪贴板' : '已提取（可点击复制）', latest.copied ? 'ok' : 'warn'));
+    const meta = document.createElement('span');
+    meta.className = 'meta-inline';
+    meta.textContent = '来源：' + formatPersonaSource(latest.source);
+    row.appendChild(meta);
+    valueEl.appendChild(row);
+  });
+
+  appendRow(card, 'Inquiry ID', function (valueEl) {
+    const row = document.createElement('div');
+    row.className = 'inline-copy';
+    const code = document.createElement('code');
+    code.className = 'mono';
+    code.textContent = latest.inquiryId || '—';
+    row.appendChild(code);
+    if (latest.inquiryId) {
+      row.appendChild(createCopyButton(latest.inquiryId, '复制 ID'));
+    }
+    valueEl.appendChild(row);
+  });
+
+  appendRow(card, 'KYC 链接', function (valueEl) {
+    if (latest.kycUrl) {
+      appendUrlBlock(valueEl, latest.kycUrl);
+    } else {
+      valueEl.textContent = '—';
+    }
+  });
+
+  appendRow(card, '捕获时间', function (valueEl) {
+    valueEl.textContent = formatTime(latest.capturedAt);
+  });
+
+  if (list.length > 1) {
+    const details = document.createElement('details');
+    details.className = 'fp-details';
+    const summary = document.createElement('summary');
+    summary.className = 'fp-summary';
+    summary.textContent = '更早的捕获记录（' + (list.length - 1) + ' 条）';
+    details.appendChild(summary);
+
+    list.slice(1).forEach(function (item) {
+      const box = document.createElement('div');
+      box.className = 'persona-history-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = formatTime(item.capturedAt) + ' · ' + formatPersonaSource(item.source);
+      box.appendChild(meta);
+
+      if (item.kycUrl) {
+        appendUrlBlock(box, item.kycUrl);
+      }
+      details.appendChild(box);
+    });
+    card.appendChild(details);
+  }
+
+  els.personaPanel.appendChild(card);
+}
+
+async function loadPersonaCaptures() {
+  if (!chrome.storage || !chrome.storage.local) return;
+  try {
+    const stored = await chrome.storage.local.get(['personaKycHistory']);
+    renderPersonaPanel(stored.personaKycHistory || []);
+  } catch (e) {
+    // ignore storage read errors
+  }
+}
+
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(function (changes, areaName) {
+    if (areaName === 'local' && changes.personaKycHistory) {
+      renderPersonaPanel(changes.personaKycHistory.newValue || []);
+    }
+  });
+}
+
+if (chrome.action && chrome.action.setBadgeText) {
+  chrome.action.setBadgeText({ text: '' }).catch(function () {});
+}
+
 els.openBtn.addEventListener('click', function () {
   chrome.tabs.create({ url: CLAUDE_HOME });
 });
 els.refreshBtn.addEventListener('click', runCheck);
 els.copyBtn.addEventListener('click', copyResult);
 
+loadPersonaCaptures();
 runCheck();

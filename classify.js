@@ -5,7 +5,7 @@ const STATUS_MAP = {
     key: 'not_required',
     label: '无需 KYC',
     tone: 'ok',
-    explanation: '升级无需身份验证，可直接升级。'
+    explanation: '当前接口未要求 KYC（注：部分新号在点击订阅/支付时仍可能临时触发 KYC）。'
   },
   pending: {
     key: 'pending',

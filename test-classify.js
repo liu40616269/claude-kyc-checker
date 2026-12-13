@@ -30,7 +30,7 @@ test('sample JSON: not_required and no inquiry url', function () {
   const status = classifyStatus(sample.status);
   assert.strictEqual(status.key, 'not_required');
   assert.strictEqual(status.tone, 'ok');
-  assert.match(status.explanation, /无需身份验证|可直接升级/);
+  assert.match(status.explanation, /未要求 KYC|订阅/);
   const url = classifyInquiryUrl(sample.vendor_inquiry_url);
   assert.strictEqual(url.kind, 'none');
   assert.strictEqual(url.warning, false);

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Claude KYC 检查器",
-  "version": "1.3.0",
-  "description": "在已登录的 claude.ai 标签页中本地查询组织 KYC 状态、出口 IP、浏览器指纹及本地 Cookie/sessionKey，并支持导出或一键导入 AdsPower / 比特浏览器。",
+  "version": "1.4.1",
+  "description": "在已登录的 claude.ai 标签页中本地查询组织 KYC 状态、出口 IP、浏览器指纹及本地 Cookie/sessionKey，自动捕获 Persona KYC 验证链接并写入剪贴板，支持导出或一键导入 AdsPower / 比特浏览器。",
   "action": {
     "default_popup": "popup.html",
     "default_title": "检查 Claude KYC 状态",
@@ -17,9 +17,45 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["activeTab", "scripting", "cookies"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://withpersona.com/*",
+        "https://*.withpersona.com/*"
+      ],
+      "js": ["persona-hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://withpersona.com/*",
+        "https://*.withpersona.com/*"
+      ],
+      "js": ["persona-bridge.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "ISOLATED"
+    }
+  ],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "cookies",
+    "storage",
+    "notifications",
+    "offscreen",
+    "clipboardWrite",
+    "webRequest"
+  ],
   "host_permissions": [
     "https://claude.ai/*",
+    "https://withpersona.com/*",
+    "https://*.withpersona.com/*",
     "https://ipwho.is/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
