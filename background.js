@@ -57,41 +57,87 @@ async function copyTextViaOffscreen(text) {
   }
 }
 
-function isDuplicateRecent(inquiryId) {
+function isDuplicateRecent(dedupKey) {
   const now = Date.now();
-  const prev = recentCaptures.get(inquiryId);
+  const prev = recentCaptures.get(dedupKey);
   if (prev && now - prev < DEDUP_WINDOW_MS) {
     return true;
   }
-  recentCaptures.set(inquiryId, now);
+  recentCaptures.set(dedupKey, now);
   return false;
 }
 
+function normalizeCapturedPayload(info) {
+  if (!info || typeof info !== 'object') return null;
+
+  const directUrl =
+    typeof info.directUrl === 'string' && P.isPersonaVerifyPageUrl(info.directUrl)
+      ? info.directUrl
+      : null;
+
+  if (P.isValidInquiryId(info.inquiryId)) {
+    const sessionToken = P.normalizeSessionToken(info.sessionToken);
+    const kycUrl = directUrl || P.buildPersonaVerifyUrl(info.inquiryId, sessionToken);
+    return {
+      kind: 'inquiry_id',
+      dedupKey: info.inquiryId + (sessionToken ? ':session' : ''),
+      historyKey: info.inquiryId,
+      inquiryId: info.inquiryId,
+      sessionToken: sessionToken,
+      code: null,
+      displayId: info.inquiryId + (sessionToken ? ' (含 session)' : ''),
+      kycUrl: kycUrl,
+      source: info.source || 'unknown',
+      requestUrl: info.requestUrl || null
+    };
+  }
+
+  if (P.isValidVerifyCode(info.code)) {
+    const kycUrl = directUrl || P.buildPersonaCodeUrl(info.code);
+    return {
+      kind: 'code',
+      dedupKey: 'code:' + info.code,
+      historyKey: 'code:' + info.code,
+      inquiryId: null,
+      sessionToken: null,
+      code: info.code,
+      displayId: info.code,
+      kycUrl: kycUrl,
+      source: info.source || 'verify_code',
+      requestUrl: info.requestUrl || null
+    };
+  }
+
+  return null;
+}
+
 async function handleCapturedInquiry(info) {
-  if (!info || !P.isValidInquiryId(info.inquiryId)) return;
+  const normalized = normalizeCapturedPayload(info);
+  if (!normalized || !normalized.kycUrl) return;
 
-  const inquiryId = info.inquiryId;
-  const kycUrl = P.buildPersonaVerifyUrl(inquiryId);
-  if (!kycUrl) return;
-
-  if (isDuplicateRecent(inquiryId)) {
+  if (isDuplicateRecent(normalized.dedupKey)) {
     return;
   }
 
   console.log('========================');
   console.log('[Persona] KYC 提取成功');
-  console.log('Inquiry ID: ' + inquiryId);
-  console.log('KYC Link: ' + kycUrl);
-  console.log('Source: ' + (info.source || 'unknown'));
+  console.log((normalized.kind === 'code' ? 'Code: ' : 'Inquiry ID: ') + normalized.displayId);
+  console.log('KYC Link: ' + normalized.kycUrl);
+  console.log('Source: ' + normalized.source);
   console.log('========================');
 
-  const copied = await copyTextViaOffscreen(kycUrl);
+  const copied = await copyTextViaOffscreen(normalized.kycUrl);
 
   const entry = {
-    inquiryId: inquiryId,
-    kycUrl: kycUrl,
-    source: info.source || 'unknown',
-    requestUrl: info.requestUrl || null,
+    kind: normalized.kind,
+    dedupKey: normalized.dedupKey,
+    historyKey: normalized.historyKey,
+    inquiryId: normalized.inquiryId,
+    hasSessionToken: Boolean(normalized.sessionToken),
+    code: normalized.code,
+    kycUrl: normalized.kycUrl,
+    source: normalized.source,
+    requestUrl: normalized.requestUrl,
     capturedAt: new Date().toISOString(),
     copied: copied
   };
@@ -116,14 +162,14 @@ async function handleCapturedInquiry(info) {
 
   try {
     const notifId = 'persona-kyc-' + Date.now();
-    notificationUrls.set(notifId, kycUrl);
+    notificationUrls.set(notifId, normalized.kycUrl);
     await chrome.notifications.create(notifId, {
       type: 'basic',
       iconUrl: chrome.runtime.getURL('icons/icon128.png'),
       title: 'Persona KYC Link 提取成功',
       message: copied
-        ? '已自动写入剪贴板：' + inquiryId
-        : '已提取到链接（请在扩展弹窗中复制）：' + inquiryId,
+        ? '已自动写入剪贴板：' + normalized.displayId
+        : '已提取到链接（请在扩展弹窗中复制）：' + normalized.displayId,
       priority: 2
     });
   } catch (e) {
@@ -131,14 +177,17 @@ async function handleCapturedInquiry(info) {
   }
 }
 
-// 1. 接收来自页面 fetch/XHR Hook 的捕获消息（支持 URL + JSON + Body）
+// 1. 接收来自页面 fetch/XHR Hook 及门户页 DOM 观察脚本的捕获消息
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.target === 'offscreen') return;
 
   if (msg.type === 'PERSONA_KYC_CAPTURED') {
     handleCapturedInquiry({
-      inquiryId: msg.inquiryId,
+      inquiryId: msg.inquiryId || null,
+      sessionToken: msg.sessionToken || null,
+      code: msg.code || null,
+      directUrl: msg.directUrl || null,
       source: msg.source || 'hook',
       requestUrl: msg.requestUrl || null
     });
@@ -159,39 +208,36 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
 });
 
-// 2. webRequest 兜底监听（捕获 API URL 中的 /inquiries/inq_xxx 以及验证页 URL 中的 inquiry-id）
+// 2. webRequest 全路径兜底监听（优先解析 verify/widget 完整参数含 session-token，其次解析 API URL 中的 inq_xxx）
 if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
   chrome.webRequest.onBeforeRequest.addListener(
     function (details) {
       if (!details || !details.url) return;
-      if (P.isPersonaInquiryApiUrl(details.url)) {
-        const extracted = P.extractInquiryId(details.url, '');
-        if (extracted) {
-          handleCapturedInquiry({
-            inquiryId: extracted.inquiryId,
-            source: 'url',
-            requestUrl: details.url
-          });
-        }
+      const fromVerify = P.extractInquiryFromUrlParams(details.url);
+      if (fromVerify) {
+        handleCapturedInquiry({
+          inquiryId: fromVerify.inquiryId,
+          sessionToken: fromVerify.sessionToken,
+          code: fromVerify.code,
+          source: fromVerify.source,
+          requestUrl: details.url
+        });
         return;
       }
-      if (P.isPersonaVerifyPageUrl(details.url)) {
-        const extracted = P.extractInquiryFromVerifyUrl(details.url);
-        if (extracted) {
-          handleCapturedInquiry({
-            inquiryId: extracted.inquiryId,
-            source: 'verify_url',
-            requestUrl: details.url
-          });
-        }
+      const fromApi = P.extractInquiryId(details.url, '');
+      if (fromApi) {
+        handleCapturedInquiry({
+          inquiryId: fromApi.inquiryId,
+          sessionToken: fromApi.sessionToken,
+          source: 'url',
+          requestUrl: details.url
+        });
       }
     },
     {
       urls: [
-        'https://withpersona.com/api/internal/verify/v1/inquiries*',
-        'https://*.withpersona.com/api/internal/verify/v1/inquiries*',
-        'https://withpersona.com/verify*',
-        'https://*.withpersona.com/verify*'
+        'https://withpersona.com/*',
+        'https://*.withpersona.com/*'
       ]
     }
   );

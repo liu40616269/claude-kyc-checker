@@ -1369,6 +1369,9 @@ async function copyResult() {
 function formatPersonaSource(source) {
   if (source === 'url') return '请求 URL';
   if (source === 'verify_url') return '验证页 URL';
+  if (source === 'verify_code') return '验证页短码';
+  if (source === 'portal_link') return '门户页链接';
+  if (source === 'portal_iframe') return '门户页 iframe';
   if (source === 'json') return '响应 JSON';
   if (source === 'body') return '响应文本';
   return source || '未知';
@@ -1419,15 +1422,17 @@ function renderPersonaPanel(history) {
     valueEl.appendChild(row);
   });
 
-  appendRow(card, 'Inquiry ID', function (valueEl) {
+  const idLabel = latest.inquiryId ? 'Inquiry ID' : '验证短码';
+  const idValue = latest.inquiryId || latest.code || '';
+  appendRow(card, idLabel, function (valueEl) {
     const row = document.createElement('div');
     row.className = 'inline-copy';
     const code = document.createElement('code');
     code.className = 'mono';
-    code.textContent = latest.inquiryId || '—';
+    code.textContent = idValue || '—';
     row.appendChild(code);
-    if (latest.inquiryId) {
-      row.appendChild(createCopyButton(latest.inquiryId, '复制 ID'));
+    if (idValue) {
+      row.appendChild(createCopyButton(idValue, latest.inquiryId ? '复制 ID' : '复制短码'));
     }
     valueEl.appendChild(row);
   });

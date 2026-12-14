@@ -4,7 +4,7 @@
   if (window.__claudePersonaKycHooked) return;
   window.__claudePersonaKycHooked = true;
 
-  const PERSONA_API_RE = /^https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com\/api\/internal\/verify\/v1\/inquiries(?:[\/?#]|$)/i;
+  const PERSONA_API_RE = /^https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com\/api\/internal\/verify\/(?:v\d+\/)?.*$/i;
   const URL_INQUIRY_RE = /\/inquiries\/(inq_[A-Za-z0-9_-]+)(?:[/?#]|$)/;
   const BODY_INQUIRY_RE = /\binq_[A-Za-z0-9_-]+\b/;
   const VALID_INQUIRY_RE = /^inq_[A-Za-z0-9_-]+$/;
@@ -37,22 +37,59 @@
     if (!url || !PERSONA_API_RE.test(url)) return;
 
     let inquiryId = null;
+    let sessionToken = null;
     let source = null;
 
-    // 1. 优先从请求 URL 提取 Inquiry ID
+    // 1. 优先从请求 URL 路径提取 Inquiry ID
     const urlMatch = url.match(URL_INQUIRY_RE);
     if (urlMatch && urlMatch[1]) {
       inquiryId = urlMatch[1];
       source = 'url';
     }
 
-    // 2. 从响应 JSON 提取 Inquiry ID
-    if (!inquiryId && bodyText) {
+    // 1b. 从 URL 查询参数提取 inquiry-id / session-token
+    try {
+      const parsed = new URL(url);
+      const paramToken = (parsed.searchParams.get('session-token') || parsed.searchParams.get('session_token') || '').trim();
+      if (paramToken.length >= 16) {
+        sessionToken = paramToken;
+      }
+      if (!inquiryId) {
+        const paramId = parsed.searchParams.get('inquiry-id') || parsed.searchParams.get('inquiry_id') || '';
+        if (VALID_INQUIRY_RE.test(paramId)) {
+          inquiryId = paramId;
+          source = 'url';
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    // 2. 从响应 JSON 提取 Inquiry ID 与 session-token（仅采纳合法 inq_ 格式，避免非 inq_ 的 id 阻断文本兜底）
+    if (bodyText) {
       try {
         const data = JSON.parse(bodyText);
-        if (data && data.data && typeof data.data.id === 'string') {
-          inquiryId = data.data.id;
-          source = 'json';
+        const tokenCandidates = [
+          data && data.meta && data.meta['session-token'],
+          data && data.meta && data.meta.session_token,
+          data && data.meta && data.meta.sessionToken,
+          data && data['session-token'],
+          data && data.session_token
+        ];
+        for (let i = 0; i < tokenCandidates.length; i += 1) {
+          if (typeof tokenCandidates[i] === 'string' && tokenCandidates[i].trim().length >= 16) {
+            if (!sessionToken) sessionToken = tokenCandidates[i].trim();
+            break;
+          }
+        }
+        if (!inquiryId) {
+          if (data && data.data && typeof data.data.id === 'string' && VALID_INQUIRY_RE.test(data.data.id)) {
+            inquiryId = data.data.id;
+            source = 'json';
+          } else if (data && typeof data.id === 'string' && VALID_INQUIRY_RE.test(data.id)) {
+            inquiryId = data.id;
+            source = 'json';
+          }
         }
       } catch (e) {
         // JSON 解析跳过
@@ -72,16 +109,18 @@
       return;
     }
 
+    const dedupKey = inquiryId + (sessionToken ? ':session' : '');
     const now = Date.now();
-    if (recentSent[inquiryId] && now - recentSent[inquiryId] < 5000) {
+    if (recentSent[dedupKey] && now - recentSent[dedupKey] < 5000) {
       return;
     }
-    recentSent[inquiryId] = now;
+    recentSent[dedupKey] = now;
 
     window.postMessage(
       {
         type: MESSAGE_TYPE,
         inquiryId: inquiryId,
+        sessionToken: sessionToken,
         source: source,
         requestUrl: url
       },

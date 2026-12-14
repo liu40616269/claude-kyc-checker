@@ -14,6 +14,7 @@
       chrome.runtime.sendMessage({
         type: 'PERSONA_KYC_CAPTURED',
         inquiryId: data.inquiryId,
+        sessionToken: typeof data.sessionToken === 'string' ? data.sessionToken : null,
         source: data.source || 'hook',
         requestUrl: typeof data.requestUrl === 'string' ? data.requestUrl : null
       });
