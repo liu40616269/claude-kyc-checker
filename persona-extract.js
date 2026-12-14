@@ -3,6 +3,7 @@
 const PERSONA_API_RE = /^https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com\/api\/internal\/verify\/(?:v\d+\/)?.*$/i;
 const PERSONA_HOST_RE = /^https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com(?:[\/?#]|$)/i;
 const PERSONA_VERIFY_RE = /^https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com\/(?:verify|widget)(?:[\/?#]|$)/i;
+const PERSONA_VERIFY_IN_TEXT_RE = /https:\/\/(?:[A-Za-z0-9-]+\.)*withpersona\.com\/(?:verify|widget)\?[^\s"'<>\\]+/i;
 const URL_INQUIRY_RE = /\/inquiries\/(inq_[A-Za-z0-9_-]+)(?:[/?#]|$)/;
 const BODY_INQUIRY_RE = /\binq_[A-Za-z0-9_-]+\b/;
 const VALID_INQUIRY_RE = /^inq_[A-Za-z0-9_-]+$/;
@@ -119,6 +120,20 @@ function extractInquiryFromUrlParams(url) {
     return null;
   }
   return null;
+}
+
+function extractPersonaUrlFromText(text) {
+  if (!text) return null;
+  const raw = String(text).replace(/\\u0026/gi, '&').replace(/\\\//g, '/');
+  const match = raw.match(PERSONA_VERIFY_IN_TEXT_RE);
+  if (!match || !match[0]) return null;
+  const foundUrl = match[0].replace(/[),.;]+$/, '');
+  const parsed = extractInquiryFromUrlParams(foundUrl);
+  if (!parsed) return null;
+  parsed.directUrl = foundUrl;
+  parsed.kycUrl = foundUrl;
+  parsed.source = 'portal_api';
+  return parsed;
 }
 
 function extractInquiryFromVerifyUrl(url) {
@@ -254,6 +269,7 @@ const api = {
   buildPersonaVerifyUrl: buildPersonaVerifyUrl,
   buildPersonaCodeUrl: buildPersonaCodeUrl,
   extractInquiryId: extractInquiryId,
+  extractPersonaUrlFromText: extractPersonaUrlFromText,
   extractInquiryFromVerifyUrl: extractInquiryFromVerifyUrl,
   extractInquiryFromUrlParams: extractInquiryFromUrlParams,
   mergeCapturedHistory: mergeCapturedHistory

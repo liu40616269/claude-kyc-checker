@@ -9,6 +9,7 @@ const {
   buildPersonaVerifyUrl,
   buildPersonaCodeUrl,
   extractInquiryId,
+  extractPersonaUrlFromText,
   extractInquiryFromVerifyUrl,
   mergeCapturedHistory
 } = require('./persona-extract');
@@ -163,6 +164,26 @@ test('merges and deduplicates captured history for both inquiryId and code', fun
   list = mergeCapturedHistory(list, firstAgain, 2);
   assert.deepStrictEqual(list.map(function (x) { return x.dedupKey; }), ['inq_1', 'code:qWNSC5-2YW04BK']);
   assert.strictEqual(list[0].capturedAt, 't3');
+});
+
+test('extracts full Persona verify URL from portal API text/JSON', function () {
+  const sampleJwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJpcXNlXzEyMyJ9.signature_token_value';
+  const payload = JSON.stringify({
+    verify_url: 'https://inquiry.withpersona.com/verify?inquiry-id=inq_PortalApi_1&session-token=' + sampleJwt
+  });
+  const res = extractPersonaUrlFromText(payload);
+  assert.strictEqual(res.inquiryId, 'inq_PortalApi_1');
+  assert.strictEqual(res.sessionToken, sampleJwt);
+  assert.strictEqual(
+    res.kycUrl,
+    'https://inquiry.withpersona.com/verify?inquiry-id=inq_PortalApi_1&session-token=' + sampleJwt
+  );
+  assert.strictEqual(res.source, 'portal_api');
+
+  const codePayload = '{"url":"https:\\/\\/inquiry.withpersona.com\\/verify?code=qWNSC5-2YW04BK"}';
+  const codeRes = extractPersonaUrlFromText(codePayload);
+  assert.strictEqual(codeRes.code, 'qWNSC5-2YW04BK');
+  assert.strictEqual(codeRes.kycUrl, 'https://inquiry.withpersona.com/verify?code=qWNSC5-2YW04BK');
 });
 
 console.log('All Persona tests passed.');

@@ -1370,6 +1370,8 @@ function formatPersonaSource(source) {
   if (source === 'url') return '请求 URL';
   if (source === 'verify_url') return '验证页 URL';
   if (source === 'verify_code') return '验证页短码';
+  if (source === 'portal_api') return '门户接口';
+  if (source === 'portal_open') return '新标签页跳转';
   if (source === 'portal_link') return '门户页链接';
   if (source === 'portal_iframe') return '门户页 iframe';
   if (source === 'json') return '响应 JSON';
