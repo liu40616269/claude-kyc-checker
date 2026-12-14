@@ -57,13 +57,20 @@ async function copyTextViaOffscreen(text) {
   }
 }
 
-function isDuplicateRecent(dedupKey) {
+function isDuplicateOrDowngrade(normalized) {
   const now = Date.now();
-  const prev = recentCaptures.get(dedupKey);
-  if (prev && now - prev < DEDUP_WINDOW_MS) {
+  const prevExact = recentCaptures.get(normalized.dedupKey);
+  if (prevExact && now - prevExact < DEDUP_WINDOW_MS) {
     return true;
   }
-  recentCaptures.set(dedupKey, now);
+  // 已有含 session-token 的同一 inquiryId 时，禁止被不含 session-token 的请求降级覆盖
+  if (normalized.kind === 'inquiry_id' && !normalized.sessionToken) {
+    const prevSession = recentCaptures.get(normalized.inquiryId + ':session');
+    if (prevSession && now - prevSession < DEDUP_WINDOW_MS) {
+      return true;
+    }
+  }
+  recentCaptures.set(normalized.dedupKey, now);
   return false;
 }
 
@@ -115,7 +122,7 @@ async function handleCapturedInquiry(info) {
   const normalized = normalizeCapturedPayload(info);
   if (!normalized || !normalized.kycUrl) return;
 
-  if (isDuplicateRecent(normalized.dedupKey)) {
+  if (isDuplicateOrDowngrade(normalized)) {
     return;
   }
 
@@ -161,7 +168,7 @@ async function handleCapturedInquiry(info) {
   }
 
   try {
-    const notifId = 'persona-kyc-' + Date.now();
+    const notifId = 'persona-kyc-' + (normalized.historyKey || normalized.dedupKey);
     notificationUrls.set(notifId, normalized.kycUrl);
     await chrome.notifications.create(notifId, {
       type: 'basic',

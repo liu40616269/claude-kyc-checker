@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude KYC 检查器",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "在已登录的 claude.ai 标签页中本地查询组织 KYC 状态、出口 IP、浏览器指纹及本地 Cookie/sessionKey，自动捕获 Persona KYC 验证链接并写入剪贴板，支持导出或一键导入 AdsPower / 比特浏览器。",
   "action": {
     "default_popup": "popup.html",
